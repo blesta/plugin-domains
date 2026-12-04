@@ -9,6 +9,7 @@ $links = [
     ['name' => $this->_('AdminDomains.browse.category_active', true) . ' <span class="badge bg-secondary ms-2">' . $this->Html->safe($status_count['active'] ?? null) . '</span>', 'current' => (($status ?? null) == 'active' ? true : false), 'attributes' => ['href' => $this->Html->safe($this->base_uri . 'plugin/domains/admin_domains/browse/active/'), 'class' => 'ajax']],
     ['name' => $this->_('AdminDomains.browse.category_pending', true) . ' <span class="badge bg-secondary ms-2">' . $this->Html->safe($status_count['pending'] ?? null) . '</span>', 'current' => (($status ?? null) == 'pending' ? true : false), 'attributes' => ['href' => $this->Html->safe($this->base_uri . 'plugin/domains/admin_domains/browse/pending/'), 'class' => 'ajax']],
     ['name' => $this->_('AdminDomains.browse.category_suspended', true) . ' <span class="badge bg-secondary ms-2">' . $this->Html->safe($status_count['suspended'] ?? null) . '</span>', 'current' => (($status ?? null) == 'suspended' ? true : false), 'attributes' => ['href' => $this->Html->safe($this->base_uri . 'plugin/domains/admin_domains/browse/suspended/'), 'class' => 'ajax']],
+    ['name' => $this->_('AdminDomains.browse.category_redemption', true) . ' <span class="badge bg-secondary ms-2">' . $this->Html->safe($status_count['redemption'] ?? null) . '</span>', 'current' => (($status ?? null) == 'redemption' ? true : false), 'attributes' => ['href' => $this->Html->safe($this->base_uri . 'plugin/domains/admin_domains/browse/redemption/'), 'class' => 'ajax']],
     ['name' => $this->_('AdminDomains.browse.category_canceled', true) . ' <span class="badge bg-secondary ms-2">' . $this->Html->safe($status_count['canceled'] ?? null) . '</span>', 'current' => (($status ?? null) == 'canceled' ? true : false), 'attributes' => ['href' => $this->Html->safe($this->base_uri . 'plugin/domains/admin_domains/browse/canceled/'), 'class' => 'ajax text-danger']],
     ['name' => $this->_('AdminDomains.browse.category_scheduled_cancellation', true) . ' <span class="badge bg-secondary ms-2">' . $this->Html->safe($status_count['scheduled_cancellation'] ?? null) . '</span>', 'current' => (($status ?? null) == 'scheduled_cancellation' ? true : false), 'attributes' => ['href' => $this->Html->safe($this->base_uri . 'plugin/domains/admin_domains/browse/scheduled_cancellation/'), 'class' => 'ajax']],
     ['name' => $this->_('AdminDomains.browse.category_in_review', true) . ' <span class="badge bg-secondary ms-2">' . $this->Html->safe($status_count['in_review'] ?? null) . '</span>', 'current' => (($status ?? null) == 'in_review' ? true : false), 'attributes' => ['href' => $this->Html->safe($this->base_uri . 'plugin/domains/admin_domains/browse/in_review/'), 'class' => 'ajax']]
@@ -123,7 +124,7 @@ if (!empty($domains)) {
             <td><?php echo isset($domain->expiration_date) ? $this->Date->cast($domain->expiration_date) : '';?></td>
             <td><?php echo isset($domain->date_canceled) ? $this->_('AdminDomains.browse.text_off') : $this->_('AdminDomains.browse.text_on');?></td>
             <?php
-            if (in_array(($status ?? null), ['active', 'pending', 'suspended', 'canceled', 'in_review'])) {
+            if (in_array(($status ?? null), ['active', 'pending', 'suspended', 'redemption', 'canceled', 'in_review'])) {
                 ?>
             <td>
                 <?php

@@ -75,6 +75,7 @@ class ClientMain extends DomainsController
             'canceled' => $this->DomainsDomains->getStatusCount('canceled', $domains_filters),
             'pending' => $this->DomainsDomains->getStatusCount('pending', $domains_filters),
             'suspended' => $this->DomainsDomains->getStatusCount('suspended', $domains_filters),
+            'redemption' => $this->DomainsDomains->getStatusCount('redemption', $domains_filters),
         ];
 
         // Set language for periods

@@ -715,7 +715,7 @@ class DomainsTlds extends DomainsModel
             $this->assignFeatures($package->id, $vars);
 
             // Update TLD
-            $fields = ['tld', 'package_id'];
+            $fields = ['tld', 'package_id', 'grace_period_days', 'redemption_period_days'];
             $this->Record->where('tld', '=', $vars['tld'])
                 ->where('company_id', '=', $company_id)
                 ->update('domains_tlds', $vars, $fields);
@@ -1495,6 +1495,90 @@ class DomainsTlds extends DomainsModel
     }
 
     /**
+     * Fetches the grace and redemption period prices of a TLD
+     *
+     * @param string $tld The TLD
+     * @param int $company_id The ID of the company the TLD belongs to (optional)
+     * @return array A list of prices keyed by currency code, each an object containing:
+     *
+     *  - grace_period_price The price added to renew the domain during the grace period
+     *  - redemption_period_price The price added to renew the domain during the redemption period
+     */
+    public function getFees($tld, $company_id = null)
+    {
+        $fees = $this->Record->select(['domains_tld_fees.*'])
+            ->from('domains_tld_fees')
+            ->innerJoin('domains_tlds', 'domains_tlds.id', '=', 'domains_tld_fees.tld_id', false)
+            ->where('domains_tlds.tld', '=', $tld)
+            ->where('domains_tlds.company_id', '=', $company_id ?? Configure::get('Blesta.company_id'))
+            ->fetchAll();
+
+        $prices = [];
+        foreach ($fees as $fee) {
+            $prices[$fee->currency] = $fee;
+        }
+
+        return $prices;
+    }
+
+    /**
+     * Updates the grace and redemption period prices of a TLD
+     *
+     * @param string $tld The TLD
+     * @param array $fees A list of prices keyed by currency code, each containing:
+     *
+     *  - grace_period_price The price added to renew the domain during the grace period (optional, default 0)
+     *  - redemption_period_price The price added to renew the domain during the redemption period
+     *      (optional, default 0)
+     * @param int $company_id The ID of the company the TLD belongs to (optional)
+     */
+    public function updateFees($tld, array $fees, $company_id = null)
+    {
+        Loader::loadModels($this, ['Currencies']);
+
+        $company_id = $company_id ?? Configure::get('Blesta.company_id');
+        if (!($tld = $this->get($tld, $company_id))) {
+            return;
+        }
+
+        // Validate the prices of each currency
+        $currencies = $this->Form->collapseObjectArray($this->Currencies->getAll($company_id), 'code', 'code');
+        foreach ($fees as $currency => &$prices) {
+            if (!isset($currencies[$currency]) || !is_array($prices)) {
+                $this->Input->setErrors([
+                    'currency' => ['valid' => Language::_('DomainsTlds.!error.fees.currency', true)]
+                ]);
+
+                return;
+            }
+
+            foreach (['grace_period_price', 'redemption_period_price'] as $key) {
+                $prices[$key] = trim((string) ($prices[$key] ?? '')) === '' ? 0 : $prices[$key];
+
+                if (!is_numeric($prices[$key]) || $prices[$key] < 0) {
+                    $this->Input->setErrors([
+                        $key => ['valid' => Language::_('DomainsTlds.!error.fees.' . $key, true, $currency)]
+                    ]);
+
+                    return;
+                }
+            }
+        }
+        unset($prices);
+
+        foreach ($fees as $currency => $prices) {
+            $this->Record->duplicate('grace_period_price', '=', $prices['grace_period_price'])
+                ->duplicate('redemption_period_price', '=', $prices['redemption_period_price'])
+                ->insert('domains_tld_fees', [
+                    'tld_id' => $tld->id,
+                    'currency' => $currency,
+                    'grace_period_price' => $prices['grace_period_price'],
+                    'redemption_period_price' => $prices['redemption_period_price']
+                ]);
+        }
+    }
+
+    /**
      * Updates the taxation status of the TLD packages
      *
      * @param int $taxable Whether or not this package is taxable (optional, default 0)
@@ -1746,12 +1830,13 @@ class DomainsTlds extends DomainsModel
         // Trigger the Domains.delete event
         extract($this->triggerEvent('delete', ['tld' => $tld, 'company_id' => $company_id]));
 
-        // Delete TLD and packages assignments
+        // Delete TLD, packages assignments and fees
         $this->Record->from('domains_tlds')->
             leftJoin('domains_packages', 'domains_packages.tld_id', '=', 'domains_tlds.id', false)->
+            leftJoin('domains_tld_fees', 'domains_tld_fees.tld_id', '=', 'domains_tlds.id', false)->
             where('domains_tlds.tld', '=', $tld)->
             where('domains_tlds.company_id', '=', $company_id)->
-            delete(['domains_packages.*', 'domains_tlds.*']);
+            delete(['domains_packages.*', 'domains_tld_fees.*', 'domains_tlds.*']);
     }
 
     /**
@@ -2270,6 +2355,20 @@ class DomainsTlds extends DomainsModel
                     'if_set' => true,
                     'rule' => ['in_array', [0, 1]],
                     'message' => Language::_('DomainsTlds.!error.epp_code.valid', true)
+                ]
+            ],
+            'grace_period_days' => [
+                'valid' => [
+                    'if_set' => true,
+                    'rule' => ['matches', '/^[0-9]{1,4}$/'],
+                    'message' => Language::_('DomainsTlds.!error.grace_period_days.valid', true)
+                ]
+            ],
+            'redemption_period_days' => [
+                'valid' => [
+                    'if_set' => true,
+                    'rule' => ['matches', '/^[0-9]{1,4}$/'],
+                    'message' => Language::_('DomainsTlds.!error.redemption_period_days.valid', true)
                 ]
             ]
         ];
