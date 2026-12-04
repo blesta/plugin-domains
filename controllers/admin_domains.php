@@ -132,6 +132,7 @@ class AdminDomains extends DomainsController
             'canceled' => $this->DomainsDomains->getStatusCount('canceled', $domains_filters),
             'pending' => $this->DomainsDomains->getStatusCount('pending', $domains_filters),
             'suspended' => $this->DomainsDomains->getStatusCount('suspended', $domains_filters),
+            'redemption' => $this->DomainsDomains->getStatusCount('redemption', $domains_filters),
             'in_review' => $this->DomainsDomains->getStatusCount('in_review', $domains_filters),
             'scheduled_cancellation' => $this->DomainsDomains->getStatusCount('scheduled_cancellation', $domains_filters)
         ];
@@ -1777,8 +1778,16 @@ class AdminDomains extends DomainsController
         $select = ['' => Language::_('AppController.select.please', true)];
         $modules = $select + $this->Form->collapseObjectArray($modules, 'name', 'id');
 
-        // Get company currencies
-        $currencies = $this->Form->collapseObjectArray($this->Currencies->getAll($company_id), 'code', 'code');
+        // Get company currencies and their formats
+        $company_currencies = $this->Currencies->getAll($company_id);
+        $currencies = $this->Form->collapseObjectArray($company_currencies, 'code', 'code');
+        $currency_formats = [];
+        foreach ($company_currencies as $currency) {
+            $currency_formats[$currency->code] = [
+                'prefix' => $currency->prefix ?: $currency->code,
+                'precision' => (int) $currency->precision
+            ];
+        }
 
         // Overwrite default pagination settings
         $settings = array_merge(
@@ -1797,6 +1806,7 @@ class AdminDomains extends DomainsController
         $this->set('modules', $modules);
         $this->set('default_currency', $default_currency);
         $this->set('currencies', $currencies);
+        $this->set('currency_formats', $currency_formats);
         $this->set('tld_actions', $this->getTldActions());
         $this->set('tld_statuses', $this->getTldStatuses());
 
@@ -1904,6 +1914,35 @@ class AdminDomains extends DomainsController
                         }
                     }
                     break;
+                case 'update_expiration_periods':
+                    // Days left blank are not changed
+                    $days = array_filter(
+                        array_intersect_key($params, array_flip(['grace_period_days', 'redemption_period_days'])),
+                        function ($value) {
+                            return is_scalar($value) && trim((string) $value) !== '';
+                        }
+                    );
+                    $fees = [
+                        (is_scalar($params['currency'] ?? null) ? (string) $params['currency'] : '') => [
+                            'grace_period_price' => $params['grace_period_price'] ?? 0,
+                            'redemption_period_price' => $params['redemption_period_price'] ?? 0
+                        ]
+                    ];
+
+                    foreach ($params['tlds'] as $tld) {
+                        if (!empty($days)) {
+                            $this->DomainsTlds->edit($tld, $days);
+                        }
+
+                        if (!$this->DomainsTlds->errors()) {
+                            $this->DomainsTlds->updateFees($tld, $fees);
+                        }
+
+                        if (($error = $this->DomainsTlds->errors())) {
+                            $error_tlds[] = $tld;
+                        }
+                    }
+                    break;
                 case 'tld_sync':
                     // Only accept a flat list of TLDs, an empty list would otherwise match all TLDs
                     $tlds = array_filter(
@@ -1986,6 +2025,10 @@ class AdminDomains extends DomainsController
             'id_protection' => Language::_('AdminDomains.getTldActions.option_id_protection', true),
             'epp_code' => Language::_('AdminDomains.getTldActions.option_epp_code', true),
             'update_nameservers' => Language::_('AdminDomains.getTldActions.option_update_nameservers', true),
+            'update_expiration_periods' => Language::_(
+                'AdminDomains.getTldActions.option_update_expiration_periods',
+                true
+            ),
             'delete' => Language::_('AdminDomains.getTldActions.option_delete', true),
         ];
     }
@@ -2348,6 +2391,20 @@ class AdminDomains extends DomainsController
             // Update TLD package
             $this->DomainsTlds->edit($tld->tld, $this->post);
 
+            // Update the grace and redemption period prices
+            if (!$this->DomainsTlds->errors()) {
+                $this->DomainsTlds->updateFees(
+                    $tld->tld,
+                    is_array($this->post['fees'] ?? null) ? $this->post['fees'] : []
+                );
+            }
+
+            if (($errors = $this->DomainsTlds->errors())) {
+                echo json_encode(['message' => $this->setMessage('error', $errors, true, null, false)]);
+
+                return false;
+            }
+
             // Update welcome email
             if (isset($this->post['update_scope']) && in_array($this->post['update_scope'], ['module', 'all'])) {
                 $this->DomainsTlds->updateWelcomeEmail($tld->tld, array_intersect_key($this->post, array_flip(['update_scope', 'email_content'])));
@@ -2489,6 +2546,9 @@ class AdminDomains extends DomainsController
             Configure::get('Blesta.company_id')
         );
 
+        // Get the grace and redemption period prices
+        $fees = $this->DomainsTlds->getFees($tld->tld);
+
         echo $this->partial(
             'admin_domains_pricing',
             compact(
@@ -2497,6 +2557,7 @@ class AdminDomains extends DomainsController
                 'package_fields_view',
                 'update_scopes',
                 'tld',
+                'fees',
                 'currencies',
                 'default_currency',
                 'languages',

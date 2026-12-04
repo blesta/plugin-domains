@@ -10,6 +10,7 @@ $lang['ClientMain.index.category_active'] = 'Active';
 $lang['ClientMain.index.category_pending'] = 'Pending';
 $lang['ClientMain.index.category_suspended'] = 'Suspended';
 $lang['ClientMain.index.category_deleted'] = 'Deleted';
+$lang['ClientMain.index.category_redemption'] = 'Redemption';
 $lang['ClientMain.index.heading_addons'] = 'Add-ons';
 $lang['ClientMain.index.heading_package'] = 'Package';
 $lang['ClientMain.index.heading_label'] = 'Label';

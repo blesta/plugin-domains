@@ -1074,7 +1074,8 @@ class AdminMain extends DomainsController
             'active' => $this->DomainsDomains->getStatusCount('active', $domains_filters),
             'canceled' => $this->DomainsDomains->getStatusCount('canceled', $domains_filters),
             'pending' => $this->DomainsDomains->getStatusCount('pending', $domains_filters),
-            'suspended' => $this->DomainsDomains->getStatusCount('suspended', $domains_filters)
+            'suspended' => $this->DomainsDomains->getStatusCount('suspended', $domains_filters),
+            'redemption' => $this->DomainsDomains->getStatusCount('redemption', $domains_filters)
         ];
 
         // Get list of registrar modules

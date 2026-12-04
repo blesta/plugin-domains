@@ -48,11 +48,14 @@ class DomainsPlugin extends Plugin implements ExampleDataProviderInterface
         $this->upgrade1_5_0();
         try {
             // domains_tlds
+            $period_days = ['type' => 'SMALLINT', 'size' => 5, 'unsigned' => true, 'default' => 30];
             $this->Record
                 ->setField('id', ['type' => 'int', 'size' => 10, 'unsigned' => true, 'auto_increment' => true])
                 ->setField('tld', ['type' => 'VARCHAR', 'size' => '64'])
                 ->setField('company_id', ['type' => 'INT', 'size' => '10', 'unsigned' => true])
                 ->setField('package_id', ['type' => 'INT', 'size' => '10', 'unsigned' => true, 'is_null' => true])
+                ->setField('grace_period_days', $period_days)
+                ->setField('redemption_period_days', $period_days)
                 ->setKey(['id'], 'primary')
                 ->setKey(['tld', 'company_id'], 'unique')
                 ->create('domains_tlds', true);
@@ -66,6 +69,7 @@ class DomainsPlugin extends Plugin implements ExampleDataProviderInterface
                 ->setKey(['tld_id', 'package_id'], 'unique')
                 ->create('domains_packages', true);
 
+            $this->createDomainsTldFeesTable();
             $this->createDomainsDomainsTable(false);
             $this->addDomainCountDataFeed();
         } catch (\Throwable $e) {
@@ -248,6 +252,11 @@ class DomainsPlugin extends Plugin implements ExampleDataProviderInterface
             // Upgrade to 1.18.0
             if (version_compare($current_version, '1.18.0', '<')) {
                 $this->upgrade1_18_0();
+            }
+
+            // Upgrade to 2.1.0
+            if (version_compare($current_version, '2.1.0', '<')) {
+                $this->upgrade2_1_0();
             }
         }
     }
@@ -854,6 +863,47 @@ class DomainsPlugin extends Plugin implements ExampleDataProviderInterface
     }
 
     /**
+     * Update to v2.1.0
+     */
+    private function upgrade2_1_0()
+    {
+        // Add the grace and redemption periods
+        $this->Record->query(
+            'ALTER TABLE `domains_tlds`
+                ADD `grace_period_days` SMALLINT(5) UNSIGNED NOT NULL DEFAULT 30,
+                ADD `redemption_period_days` SMALLINT(5) UNSIGNED NOT NULL DEFAULT 30;'
+        );
+        $this->Record->query(
+            "ALTER TABLE `domains_domains` ADD `expiration_period` ENUM('grace','redemption') NULL DEFAULT NULL;"
+        );
+        $this->createDomainsTldFeesTable();
+
+        // Add the cron task to process the grace and redemption periods, for each company using this plugin
+        Loader::loadModels($this, ['PluginManager']);
+        foreach ($this->getCronTasks() as $task) {
+            if ($task['key'] == 'domain_expiration_periods') {
+                foreach ($this->PluginManager->getByDir('domains') as $plugin) {
+                    $this->addCronTasks([$task], $plugin->company_id);
+                }
+            }
+        }
+    }
+
+    /**
+     * Creates the domains_tld_fees database table
+     */
+    private function createDomainsTldFeesTable()
+    {
+        $this->Record
+            ->setField('tld_id', ['type' => 'INT', 'size' => '10', 'unsigned' => true])
+            ->setField('currency', ['type' => 'CHAR', 'size' => '3'])
+            ->setField('grace_period_price', ['type' => 'DECIMAL', 'size' => '19,4', 'default' => '0.0000'])
+            ->setField('redemption_period_price', ['type' => 'DECIMAL', 'size' => '19,4', 'default' => '0.0000'])
+            ->setKey(['tld_id', 'currency'], 'primary')
+            ->create('domains_tld_fees', true);
+    }
+
+    /**
      * Cast an object to a multi-dimensional array
      *
      * @param stdClass $object The object to cast to a multi-dimensional array
@@ -888,7 +938,11 @@ class DomainsPlugin extends Plugin implements ExampleDataProviderInterface
             $this->Record
                 ->setField('last_sync_date', ['type' => 'datetime', 'is_null' => true])
                 ->setField('found', ['type' => 'TINYINT', 'size' => '1', 'default' => '1'])
-                ->setField('awaiting_sync', ['type' => 'TINYINT', 'size' => '1', 'default' => '0']);
+                ->setField('awaiting_sync', ['type' => 'TINYINT', 'size' => '1', 'default' => '0'])
+                ->setField(
+                    'expiration_period',
+                    ['type' => 'ENUM', 'size' => "'grace','redemption'", 'is_null' => true, 'default' => null]
+                );
         }
 
         $this->Record
@@ -1266,6 +1320,7 @@ class DomainsPlugin extends Plugin implements ExampleDataProviderInterface
                 $this->Record->drop('domains_tlds');
                 $this->Record->drop('domains_packages');
                 $this->Record->drop('domains_domains');
+                $this->Record->drop('domains_tld_fees');
             } catch (\Throwable $e) {
                 // Error dropping... no permission?
                 $this->Input->setErrors(['db' => ['create' => $e->getMessage()]]);
@@ -1307,8 +1362,9 @@ class DomainsPlugin extends Plugin implements ExampleDataProviderInterface
             // Remove company TLDs
             $this->Record->from('domains_tlds')->
                 leftJoin('domains_packages', 'domains_packages.tld_id', '=', 'domains_tlds.id', false)->
+                leftJoin('domains_tld_fees', 'domains_tld_fees.tld_id', '=', 'domains_tlds.id', false)->
                 where('domains_tlds.company_id', '=', Configure::get('Blesta.company_id'))->
-                delete(['domains_tlds.*', 'domains_packages.*']);
+                delete(['domains_tlds.*', 'domains_packages.*', 'domains_tld_fees.*']);
 
             // Remove data feed endpoints
             $endpoints = $this->DataFeeds->getAllEndpoints(['company_id' => Configure::get('Blesta.company_id')]);
@@ -1350,7 +1406,7 @@ class DomainsPlugin extends Plugin implements ExampleDataProviderInterface
      *
      * @param array $tasks A list of cron tasks to add
      */
-    private function addCronTasks(array $tasks)
+    private function addCronTasks(array $tasks, $company_id = null)
     {
         Loader::loadModels($this, ['CronTasks']);
         foreach ($tasks as $task) {
@@ -1371,7 +1427,7 @@ class DomainsPlugin extends Plugin implements ExampleDataProviderInterface
                     $task_vars['interval'] = $task['type_value'];
                 }
 
-                $this->CronTasks->addTaskRun($task_id, $task_vars);
+                $this->CronTasks->addTaskRun($task_id, $task_vars, $company_id);
             }
         }
     }
@@ -1432,6 +1488,19 @@ class DomainsPlugin extends Plugin implements ExampleDataProviderInterface
                 'type' => 'time',
                 'type_value' => '08:00:00',
                 'enabled' => 1
+            ],
+            [
+                'key' => 'domain_expiration_periods',
+                'task_type' => 'plugin',
+                'dir' => 'domains',
+                'name' => Language::_('DomainsPlugin.getCronTasks.domain_expiration_periods', true),
+                'description' => Language::_(
+                    'DomainsPlugin.getCronTasks.domain_expiration_periods_description',
+                    true
+                ),
+                'type' => 'time',
+                'type_value' => '08:00:00',
+                'enabled' => 1
             ]
         ];
     }
@@ -1456,6 +1525,9 @@ class DomainsPlugin extends Plugin implements ExampleDataProviderInterface
                 break;
             case 'domain_renewal_reminders':
                 $this->cronDomainRenewalReminders();
+                break;
+            case 'domain_expiration_periods':
+                $this->cronDomainExpirationPeriods();
                 break;
         }
     }
@@ -1863,6 +1935,41 @@ class DomainsPlugin extends Plugin implements ExampleDataProviderInterface
     }
 
     /**
+     * Performs the domain grace and redemption periods cron task
+     */
+    private function cronDomainExpirationPeriods()
+    {
+        Loader::loadModels($this, ['Companies', 'Domains.DomainsDomains']);
+
+        $package_group = $this->Companies->getSetting(Configure::get('Blesta.company_id'), 'domains_package_group');
+        if (empty($package_group->value)) {
+            return;
+        }
+
+        // Find the domains that have expired, or that are already in a grace or redemption period
+        $services = $this->Record->select(['services.id'])
+            ->from('services')
+            ->innerJoin('domains_domains', 'domains_domains.service_id', '=', 'services.id', false)
+            ->innerJoin('package_pricing', 'package_pricing.id', '=', 'services.pricing_id', false)
+            ->innerJoin('package_group', 'package_group.package_id', '=', 'package_pricing.package_id', false)
+            ->where('package_group.package_group_id', '=', $package_group->value)
+            ->open()
+                ->open()
+                    ->where('domains_domains.expiration_date', '<', $this->Companies->dateToUtc(date('c')))
+                    ->where('domains_domains.awaiting_sync', '=', 0)
+                    ->where('services.status', 'in', ['active', 'suspended'])
+                    ->where('services.date_canceled', '=', null)
+                ->close()
+                ->orWhere('domains_domains.expiration_period', '!=', null)
+            ->close()
+            ->fetchAll();
+
+        foreach ($services as $service) {
+            $this->DomainsDomains->processExpirationPeriod($service->id);
+        }
+    }
+
+    /**
      * Returns all actions to be configured for this widget
      * (invoked after install() or upgrade(), overwrites all existing actions)
      *
@@ -2258,8 +2365,9 @@ class DomainsPlugin extends Plugin implements ExampleDataProviderInterface
             return;
         }
 
+        // A renewed domain is no longer in a grace or redemption period
         $this->Record->where('service_id', '=', $params['service_id'])
-            ->update('domains_domains', ['awaiting_sync' => 1]);
+            ->update('domains_domains', ['awaiting_sync' => 1, 'expiration_period' => null]);
     }
 
     /**

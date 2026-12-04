@@ -44,6 +44,7 @@ $lang['AdminMain.index.category_active'] = 'Active';
 $lang['AdminMain.index.category_pending'] = 'Pending';
 $lang['AdminMain.index.category_suspended'] = 'Suspended';
 $lang['AdminMain.index.category_canceled'] = 'Canceled';
+$lang['AdminMain.index.category_redemption'] = 'Redemption';
 
 $lang['AdminMain.index.categorylink_newservice'] = 'New Domain';
 

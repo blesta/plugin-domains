@@ -108,6 +108,7 @@ class DomainsDomains extends DomainsModel
         // Set service status
         $status = $filters['status'] ?? 'active';
         $client_id = $filters['client_id'] ?? null;
+        $this->applyRedemptionFilter($status, $filters, $formatted_filters);
 
         $services = $this->Services->getList($client_id, $status, $page, $order, true, $filters, $formatted_filters);
 
@@ -166,6 +167,7 @@ class DomainsDomains extends DomainsModel
         // Set service status
         $status = $filters['status'] ?? 'active';
         $client_id = $filters['client_id'] ?? null;
+        $this->applyRedemptionFilter($status, $filters, $formatted_filters);
 
         return $this->Services->getListCount($client_id, $status, true, null, $filters, $formatted_filters);
     }
@@ -208,6 +210,7 @@ class DomainsDomains extends DomainsModel
         // Set service status
         $status = $status ?? $filters['status'] ?? 'active';
         $client_id = $filters['client_id'] ?? null;
+        $this->applyRedemptionFilter($status, $filters, $formatted_filters);
 
         unset($filters['status']);
 
@@ -853,6 +856,336 @@ class DomainsDomains extends DomainsModel
             && $module
             && $package_group_id->value == $service->package_group_id
             && $module->type == 'registrar';
+    }
+
+    /**
+     * Moves an expired domain through the grace and redemption periods of its TLD. The fee of each period
+     * is added to the domain's open renewal invoice, and once the redemption period ends the domain is
+     * canceled and removed from that invoice
+     *
+     * @param int $service_id The ID of the domain service
+     */
+    public function processExpirationPeriod($service_id)
+    {
+        Loader::loadModels($this, ['Services', 'Domains.DomainsTlds']);
+
+        $service = $this->Services->get($service_id);
+        $domain = $this->Record->select()->from('domains_domains')->where('service_id', '=', $service_id)->fetch();
+
+        // Domains that are canceled, or scheduled to be, are left to the cancellation, except those canceled at
+        // the end of their redemption period that have yet to be removed from their invoice
+        $active = $service && in_array($service->status, ['active', 'suspended']) && empty($service->date_canceled);
+        $removing = $service && $service->status === 'canceled'
+            && ($domain->expiration_period ?? null) === 'redemption';
+        $invoice = ($active || $removing) ? $this->getOpenRenewalInvoice($service->id) : null;
+        $tld = ($active || $removing) ? $this->getPackageTld($service->package->id) : null;
+
+        // Only domains with an unpaid renewal for their expired term have a grace or redemption period. The
+        // expiration date of a domain awaiting its sync with the registrar may be out of date
+        $days = ($domain && !$domain->awaiting_sync && $domain->expiration_date && $invoice && $tld)
+            ? $this->getDaysExpired($domain->expiration_date)
+            : 0;
+        $period_days = $tld ? $tld->grace_period_days + $tld->redemption_period_days : 0;
+
+        if ($days < 1 || (!$active && $days <= $period_days)) {
+            $this->setExpirationPeriod($service_id, null);
+            return;
+        }
+
+        $fees = $this->DomainsTlds->getFees($tld->tld, $tld->company_id);
+        $grace_price = (float) ($fees[$invoice->currency]->grace_period_price ?? 0);
+        $redemption_price = (float) ($fees[$invoice->currency]->redemption_period_price ?? 0);
+
+        if ($days <= $tld->grace_period_days) {
+            if ($domain->expiration_period === null && $this->addInvoiceFee($invoice, $service_id, $grace_price)) {
+                $this->setExpirationPeriod($service_id, 'grace');
+            }
+        } elseif ($days <= $period_days) {
+            // The redemption price replaces the grace price
+            $fee = $redemption_price - ($domain->expiration_period === 'grace' ? $grace_price : 0);
+
+            if ($domain->expiration_period !== 'redemption' && $this->addInvoiceFee($invoice, $service_id, $fee)) {
+                $this->setExpirationPeriod($service_id, 'redemption');
+            }
+        } else {
+            // Cancel the domain before removing it from the invoice, so it can't be renewed once the invoice closes
+            if ($active) {
+                $this->Services->cancel($service_id, ['date_canceled' => date('c'), 'use_module' => 'false']);
+
+                if ($this->Services->errors()) {
+                    return;
+                }
+            }
+
+            // Keep the redemption period until the domain is removed from the invoice, so a failure is retried
+            $this->setExpirationPeriod($service_id, $this->removeRenewal($service, $invoice->id) ? null : 'redemption');
+        }
+    }
+
+    /**
+     * Fetches the latest open renewal invoice of a service
+     *
+     * @param int $service_id The ID of the service
+     * @return stdClass|null The invoice, or null if the service has no open renewal invoice
+     */
+    private function getOpenRenewalInvoice($service_id)
+    {
+        Loader::loadModels($this, ['Invoices', 'ServiceInvoices']);
+
+        $renewal_invoice = null;
+        foreach ($this->ServiceInvoices->getAll($service_id, null, 'renewal') as $service_invoice) {
+            $invoice = $this->Invoices->get($service_invoice->invoice_id);
+
+            if (
+                $invoice
+                && $invoice->date_closed === null
+                && in_array($invoice->status, ['active', 'proforma'])
+                && (!$renewal_invoice || $invoice->id > $renewal_invoice->id)
+            ) {
+                $renewal_invoice = $invoice;
+            }
+        }
+
+        return $renewal_invoice;
+    }
+
+    /**
+     * Fetches the TLD of a package, whether it is the primary package of the TLD or not
+     *
+     * @param int $package_id The ID of the package
+     * @return stdClass|false The TLD, or false if the package does not belong to a TLD
+     */
+    private function getPackageTld($package_id)
+    {
+        return $this->Record->select(['domains_tlds.*'])
+            ->from('domains_tlds')
+            ->leftJoin('domains_packages', 'domains_packages.tld_id', '=', 'domains_tlds.id', false)
+            ->open()
+                ->where('domains_tlds.package_id', '=', $package_id)
+                ->orWhere('domains_packages.package_id', '=', $package_id)
+            ->close()
+            ->fetch();
+    }
+
+    /**
+     * Calculates the number of whole days since a domain expired, in the company's timezone
+     *
+     * @param string $expiration_date The UTC expiration date of the domain
+     * @return int The number of days since the domain expired, 0 or less if it has not expired
+     */
+    private function getDaysExpired($expiration_date)
+    {
+        $timezone = new DateTimeZone(Configure::get('Blesta.company_timezone') ?: 'UTC');
+        $expires = (new DateTime($expiration_date, new DateTimeZone('UTC')))->setTimezone($timezone)->setTime(0, 0);
+        $today = (new DateTime('now', $timezone))->setTime(0, 0);
+
+        return (int) $expires->diff($today)->format('%r%a');
+    }
+
+    /**
+     * Sets the grace or redemption period a domain is in
+     *
+     * @param int $service_id The ID of the domain service
+     * @param string|null $period The period ('grace' or 'redemption'), null if none
+     */
+    private function setExpirationPeriod($service_id, $period)
+    {
+        $this->Record->where('service_id', '=', $service_id)
+            ->update('domains_domains', ['expiration_period' => $period]);
+    }
+
+    /**
+     * Adds a fee to the price of a domain on its renewal invoice
+     *
+     * @param stdClass $invoice The renewal invoice
+     * @param int $service_id The ID of the domain service
+     * @param float $fee The fee to add
+     * @return bool True if the fee was added, false otherwise
+     */
+    private function addInvoiceFee($invoice, $service_id, $fee)
+    {
+        if ($fee == 0) {
+            return true;
+        }
+
+        // Add the fee to the first line of the domain, and re-save the rest of the lines as they are
+        $vars = ['lines' => []];
+        $added = false;
+        foreach ($invoice->line_items as $line_item) {
+            $line = array_merge((array) $line_item, ['tax' => !empty($line_item->taxes)]);
+
+            if (!$added && $line_item->service_id == $service_id) {
+                $line['amount'] = $line_item->amount + ($fee / max(1, $line_item->qty));
+                $added = true;
+            }
+
+            $vars['lines'][] = $line;
+        }
+
+        return $added && $this->editInvoice($invoice, $vars);
+    }
+
+    /**
+     * Removes the unpaid renewal of a canceled domain. The domain is removed from its renewal invoice, voiding
+     * the invoice if nothing else remains, and its renew date is moved back to the end of its paid term
+     *
+     * @param stdClass $service The domain service, as it was before being canceled
+     * @param int $invoice_id The ID of the renewal invoice
+     * @return bool True if the renewal was removed, false if the invoice could not be updated
+     */
+    private function removeRenewal($service, $invoice_id)
+    {
+        Loader::loadModels($this, ['Invoices', 'ServiceInvoices']);
+
+        // The invoice may already have been voided or updated when the domain was canceled
+        $invoice = $this->Invoices->get($invoice_id);
+        $service_lines = array_filter(
+            $invoice->line_items ?? [],
+            function ($line_item) use ($service) {
+                return $line_item->service_id == $service->id;
+            }
+        );
+        $is_open = $invoice && $invoice->date_closed === null && in_array($invoice->status, ['active', 'proforma']);
+
+        if ($is_open && !empty($service_lines)) {
+            // Void the invoice if it only bills for this domain (late fees aside)
+            $can_void = true;
+            foreach ($invoice->line_items as $line_item) {
+                $late_fee = $this->Record->select()->from('invoice_late_fees')
+                    ->where('invoice_id', '=', $invoice->id)
+                    ->where('invoice_line_id', '=', $line_item->id)
+                    ->fetch();
+
+                if (!$late_fee && $line_item->service_id != $service->id) {
+                    $can_void = false;
+                    break;
+                }
+            }
+
+            $vars = [
+                'note_private' => (empty($invoice->note_private) ? '' : $invoice->note_private . "\n\n")
+                    . Language::_('DomainsDomains.!note_private.redemption_ended', true, $service->name ?? $service->id)
+            ];
+
+            if ($can_void) {
+                $vars['status'] = 'void';
+            } else {
+                // Remove the domain's lines, and re-save the rest of the lines as they are
+                foreach ($invoice->line_items as $line_item) {
+                    $vars['lines'][] = $line_item->service_id == $service->id
+                        ? ['id' => $line_item->id]
+                        : array_merge((array) $line_item, ['tax' => !empty($line_item->taxes)]);
+                }
+            }
+
+            if (!$this->editInvoice($invoice, $vars)) {
+                return false;
+            }
+        }
+
+        // Remove the renewal, and move the renew date back to the end of the paid term
+        $this->ServiceInvoices->delete($service->id, $invoice_id, 'renewal');
+        $this->ServiceInvoices->delete($service->id, $invoice_id, 'change');
+
+        if (!empty($service->date_paid_through)) {
+            $this->Record->where('id', '=', $service->id)->update(
+                'services',
+                ['date_renews' => $service->date_paid_through, 'date_paid_through' => null]
+            );
+        }
+
+        return true;
+    }
+
+    /**
+     * Updates an invoice, unapplying its payments while it changes since an invoice with payments may not be
+     * updated. The payments are reapplied afterwards, up to the amount due, unless the invoice was voided
+     *
+     * @param stdClass $invoice The invoice to update
+     * @param array $vars The fields to update (see Invoices::edit())
+     * @return bool True if the invoice was updated, false otherwise
+     */
+    private function editInvoice($invoice, array $vars)
+    {
+        Loader::loadModels($this, ['Invoices', 'Transactions']);
+
+        $applied = [];
+        foreach ($this->Transactions->getApplied(null, $invoice->id) as $transaction) {
+            $applied[$transaction->id] = $transaction->applied_amount;
+            $this->Transactions->unapply($transaction->id, [$invoice->id]);
+        }
+
+        $vars += ['status' => $invoice->status];
+        if ($vars['status'] !== 'void') {
+            $vars += ['delivery' => $this->getUnsentDelivery($invoice)];
+        }
+
+        $this->Invoices->edit($invoice->id, $vars);
+        $updated = !$this->Invoices->errors();
+
+        // Voided invoices leave the payments as credit
+        $edited_invoice = $this->Invoices->get($invoice->id);
+        $due = $edited_invoice->status === 'void' ? 0 : $edited_invoice->due;
+        foreach ($applied as $transaction_id => $amount) {
+            if ($due <= 0) {
+                break;
+            }
+
+            $apply_amount = min($due, $amount);
+            $due -= $apply_amount;
+            $this->Transactions->apply(
+                $transaction_id,
+                ['date' => date('c'), 'amounts' => [['invoice_id' => $invoice->id, 'amount' => $apply_amount]]]
+            );
+        }
+
+        return $updated;
+    }
+
+    /**
+     * Fetches the delivery methods of an invoice that have not been sent yet, which Invoices::edit() would remove
+     *
+     * @param stdClass $invoice The invoice
+     * @return array A list of unsent delivery methods
+     */
+    private function getUnsentDelivery($invoice)
+    {
+        $methods = [];
+        foreach ($invoice->delivery ?? [] as $delivery) {
+            if ($delivery->date_sent === null) {
+                $methods[] = $delivery->method;
+            }
+        }
+
+        return $methods;
+    }
+
+    /**
+     * Converts the "redemption" status into a filter on the domains in their redemption period
+     *
+     * @param string $status The status to filter by (modified by reference)
+     * @param array $filters The filters array (modified by reference)
+     * @param array $formatted_filters The formatted filters array (modified by reference)
+     */
+    private function applyRedemptionFilter(&$status, array &$filters, array &$formatted_filters)
+    {
+        if ($status !== 'redemption') {
+            return;
+        }
+
+        $service_ids = array_column(
+            $this->Record->select(['domains_domains.service_id'])->from('domains_domains')
+                ->innerJoin('services', 'services.id', '=', 'domains_domains.service_id', false)
+                ->where('domains_domains.expiration_period', '=', 'redemption')
+                ->where('services.status', 'in', ['active', 'suspended'])
+                ->where('services.date_canceled', '=', null)
+                ->fetchAll(),
+            'service_id'
+        );
+
+        $formatted_filters['services'][] = ['column' => 'id', 'operator' => 'in', 'value' => $service_ids ?: [0]];
+        $status = 'all';
+        $filters['status'] = 'all';
     }
 
     /**

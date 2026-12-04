@@ -117,12 +117,12 @@ $this->Form->create(
                                     <td><?php echo $package_pricing->term; ?> <?php echo $package_pricing->period; ?></td>
                                     <td>
                                             <?php
-                                            $this->Form->fieldText('pricing[' . $package_pricing->term . '][' . $currency->code . '][price]', $this->CurrencyFormat->format(($package_pricing->price ?? 0), $package_pricing->currency, ['prefix' => false,'suffix' => false,'with_separator' => false,'code' => false,'decimals' => $currency->precision]), ['class' => 'form-control pricing-price', 'type' => 'number', 'step' => '0.01', 'min' => '0']);
+                                            $this->Form->fieldText('pricing[' . $package_pricing->term . '][' . $currency->code . '][price]', $this->CurrencyFormat->cast(($package_pricing->price ?? 0), $package_pricing->currency, $currency->precision), ['class' => 'form-control pricing-price', 'type' => 'number', 'step' => '0.01', 'min' => '0']);
                                             ?>
                                     </td>
                                     <td>
                                             <?php
-                                            $this->Form->fieldText('pricing[' . $package_pricing->term . '][' . $currency->code . '][price_renews]', $this->CurrencyFormat->format(($package_pricing->price_renews ?? 0), $package_pricing->currency, ['prefix' => false,'suffix' => false,'with_separator' => false,'code' => false,'decimals' => $currency->precision]), ['class' => 'form-control pricing-renew', 'type' => 'number', 'step' => '0.01', 'min' => '0']);
+                                            $this->Form->fieldText('pricing[' . $package_pricing->term . '][' . $currency->code . '][price_renews]', $this->CurrencyFormat->cast(($package_pricing->price_renews ?? 0), $package_pricing->currency, $currency->precision), ['class' => 'form-control pricing-renew', 'type' => 'number', 'step' => '0.01', 'min' => '0']);
                                             ?>
                                     </td>
                                     <td>
@@ -139,7 +139,7 @@ $this->Form->create(
                                                 ?>
                                             </div>
                                             <?php
-                                            $this->Form->fieldText('pricing[' . $package_pricing->term . '][' . $currency->code . '][price_transfer]', $this->CurrencyFormat->format(($package_pricing->price_transfer ?? 0), $package_pricing->currency, ['prefix' => false,'suffix' => false,'with_separator' => false,'code' => false,'decimals' => $currency->precision]), array_merge(['class' => 'form-control pricing-transfer', 'type' => 'number', 'step' => '0.01', 'min' => '0'], $disabled));
+                                            $this->Form->fieldText('pricing[' . $package_pricing->term . '][' . $currency->code . '][price_transfer]', $this->CurrencyFormat->cast(($package_pricing->price_transfer ?? 0), $package_pricing->currency, $currency->precision), array_merge(['class' => 'form-control pricing-transfer', 'type' => 'number', 'step' => '0.01', 'min' => '0'], $disabled));
                                             ?>
                                         </div>
                                     </td>
@@ -152,9 +152,41 @@ $this->Form->create(
                             </tbody>
                         </table>
                     </div>
+
+                    <div class="row g-3 p-3 border-bottom">
+                        <?php
+                        foreach (['grace_period_price', 'redemption_period_price'] as $fee_field) {
+                            $fee_id = $fee_field . '_' . strtolower($currency->code) . $id;
+                            ?>
+                        <div class="col-md-6">
+                            <?php
+                            $this->Form->label($this->_('AdminDomains.pricing.field_' . $fee_field, true), $fee_id, ['class' => 'form-label']);
+                            $this->Form->fieldText('fees[' . $currency->code . '][' . $fee_field . ']', $this->CurrencyFormat->cast(($fees[$currency->code]->{$fee_field} ?? 0), $currency->code, $currency->precision), ['id' => $fee_id, 'class' => 'form-control', 'type' => 'number', 'step' => '0.01', 'min' => '0']);
+                            ?>
+                        </div>
+                            <?php
+                        }
+                        ?>
+                    </div>
                 </div>
             </div>
             <?php } ?>
+        </div>
+
+        <div class="row g-3 mt-1">
+            <?php
+            foreach (['grace_period_days', 'redemption_period_days'] as $days_field) {
+                ?>
+            <div class="col-md-6">
+                <?php
+                $this->Form->label($this->_('AdminDomains.pricing.field_' . $days_field, true), $days_field . $id, ['class' => 'form-label']);
+                $this->Form->fieldText($days_field, ($tld->{$days_field} ?? 30), ['id' => $days_field . $id, 'class' => 'form-control', 'type' => 'number', 'step' => '1', 'min' => '0', 'max' => '9999']);
+                ?>
+                <div class="form-text"><?php $this->_('AdminDomains.pricing.text_' . $days_field); ?></div>
+            </div>
+                <?php
+            }
+            ?>
         </div>
 
         <?php if (!empty($has_multiple_packages)) { ?>
