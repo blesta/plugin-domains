@@ -161,6 +161,23 @@ class AdminMain extends DomainsController
 
             $this->post['domain'] = preg_replace('/^www\./i', '', $this->post['domain'] ?? '');
 
+            // Adding a domain that is already registered, skip the availability lookup entirely
+            // and continue to the configuration step with the domain as it was entered
+            if (isset($this->post['existing'])) {
+                $validator = new Server();
+                $tld = strstr($this->post['domain'], '.');
+
+                if (!$validator->isDomain($this->post['domain']) || !in_array($tld, $tlds)) {
+                    $this->flashMessage('error', Language::_('AdminMain.!error.unsupported_domain', true), null, false);
+                    $this->redirect($this->base_uri . 'plugin/domains/admin_main/add/' . $client->id . '/lookup/');
+                }
+
+                $this->Session->write('domain_configuration_fields', $this->post);
+                $this->redirect(
+                    $this->base_uri . 'plugin/domains/admin_main/add/' . $client->id . '/configuration/'
+                );
+            }
+
             // Get TLD from domain, if no TLD checkboxes were checked
             if (empty($this->post['tlds'])) {
                 $tld = strstr($this->post['domain'] ?? '', '.');
@@ -245,6 +262,9 @@ class AdminMain extends DomainsController
         $action = 'register';
         if (isset($this->post['transfer'])) {
             $action = 'transfer';
+        }
+        if (isset($this->post['existing'])) {
+            $action = 'existing';
         }
 
         // Redirect to lookup if no post data has been passed
@@ -331,7 +351,7 @@ class AdminMain extends DomainsController
             }
 
             $price = $this->CurrencyFormat->format(
-                ($action == 'register' ? $pricing->price : $pricing->price_transfer) + $pricing->setup_fee,
+                ($action == 'transfer' ? $pricing->price_transfer : $pricing->price) + $pricing->setup_fee,
                 $pricing->currency
             );
             $term = Language::_('AdminMain.add.term_' . $pricing->period . ($pricing->term > 1 ? 's' : ''), true, $pricing->term);
@@ -357,6 +377,9 @@ class AdminMain extends DomainsController
         if (isset($this->post['transfer'])) {
             $action = 'transfer';
         }
+        if (isset($this->post['existing'])) {
+            $action = 'existing';
+        }
 
         // Redirect to lookup if no post data has been passed
         if (empty($this->post) || is_null($action)) {
@@ -376,6 +399,11 @@ class AdminMain extends DomainsController
             if (!isset($this->post[$checkbox])) {
                 $this->post[$checkbox] = 'false';
             }
+        }
+
+        // The domain is already registered, so it must never be provisioned through the registrar
+        if ($action == 'existing') {
+            $this->post['use_module'] = 'false';
         }
 
         // Get TLD from domain
@@ -1885,51 +1913,73 @@ class AdminMain extends DomainsController
             ];
         }
 
-        // Set tabs only if the service has not been canceled
-        if ($service->status != 'canceled') {
-            $module_tabs = $this->ModuleManager->moduleRpc(
-                $module->id,
-                'getAdminServiceTabs',
-                [$service]
-            );
+        // Retrieve the module tabs; getAvailableAdminServiceTabs() restricts these to the
+        // module's opted-in tabs when the service has been canceled
+        $module_instance = $this->ModuleManager->initModule($module->id);
+        $module_tabs = ($module_instance ? $this->getAvailableAdminServiceTabs($module_instance, $service) : []);
 
-            // Set each of the module tabs
-            foreach ($module_tabs ?? [] as $action => $name) {
+        // Set each of the module tabs
+        foreach ($module_tabs as $action => $name) {
+            $tabs[] = [
+                'name' => $name,
+                'attributes' => [
+                    'href' => $this->base_uri . 'plugin/domains/admin_main/tab/' . $service->client_id . '/'
+                        . $service->id . '/' . $action . '/',
+                    'class' => 'ajax'
+                ],
+                'current' => ($plugin_id === null && strtolower($action) === strtolower($method ?? ''))
+            ];
+        }
+
+        // Retrieve the plugin tabs
+        foreach ($package->plugins as $plug) {
+            // Skip the plugin if it is not available
+            if (!($plugin = $this->getPlugin($plug->plugin_id))) {
+                continue;
+            }
+
+            foreach ($this->getAvailableAdminServiceTabs($plugin, $service) as $action => $plugin_tab) {
+                $attributes = [
+                    'href' => (!empty($plugin_tab['href'])
+                        ? $plugin_tab['href']
+                        : $this->base_uri . 'plugin/domains/admin_main/tab/' . $service->client_id . '/'
+                        . $service->id . '/' . $plug->plugin_id . '/' . $action . '/'
+                    ),
+                    'class' => 'ajax'
+                ];
+
                 $tabs[] = [
-                    'name' => $name,
-                    'attributes' => [
-                        'href' => $this->base_uri . 'plugin/domains/admin_main/tab/' . $service->client_id . '/'
-                            . $service->id . '/' . $action . '/',
-                        'class' => 'ajax'
-                    ],
-                    'current' => ($plugin_id === null && strtolower($action) === strtolower($method ?? ''))
+                    'name' => $plugin_tab['name'],
+                    'attributes' => $attributes,
+                    'current' => ($plug->plugin_id == $plugin_id && strtolower($action) === strtolower($method ?? ''))
                 ];
             }
+        }
 
-            // Retrieve the plugin tabs
-            foreach ($package->plugins as $plug) {
-                // Skip the plugin if it is not available
-                if (!($plugin = $this->getPlugin($plug->plugin_id))) {
-                    continue;
-                }
+        return $tabs;
+    }
 
-                foreach ($plugin->getAdminServiceTabs($service) as $action => $tab) {
-                    $attributes = [
-                        'href' => (!empty($tab['href'])
-                            ? $tab['href']
-                            : $this->base_uri . 'plugin/domains/admin_main/tab/' . $service->client_id . '/'
-                            . $service->id . '/' . $plug->plugin_id . '/' . $action . '/'
-                        ),
-                        'class' => 'ajax'
-                    ];
+    /**
+     * Retrieves the admin service tabs of a module or plugin available for the given service.
+     * Canceled services only receive the tabs the extension declares via getAdminCanceledServiceTabs()
+     *
+     * @param Module|Plugin $extension The module or plugin instance
+     * @param stdClass $service An stdClass object representing the service
+     * @return array An array of available tabs keyed by method
+     */
+    private function getAvailableAdminServiceTabs($extension, stdClass $service)
+    {
+        $tabs = (array) $extension->getAdminServiceTabs($service);
 
-                    $tabs[] = [
-                        'name' => $tab['name'],
-                        'attributes' => $attributes,
-                        'current' => ($plug->plugin_id == $plugin_id && strtolower($action) === strtolower($method ?? ''))
-                    ];
-                }
-            }
+        if ($service->status == 'canceled' && method_exists($extension, 'getAdminCanceledServiceTabs')) {
+            $allowed = array_map('strtolower', (array) $extension->getAdminCanceledServiceTabs($service));
+            $tabs = array_filter(
+                $tabs,
+                function ($method) use ($allowed) {
+                    return in_array(strtolower($method), $allowed, true);
+                },
+                ARRAY_FILTER_USE_KEY
+            );
         }
 
         return $tabs;
@@ -1949,7 +1999,7 @@ class AdminMain extends DomainsController
         $content = '';
 
         // Get tabs
-        $admin_tabs = $module->getAdminServiceTabs($service);
+        $admin_tabs = $this->getAvailableAdminServiceTabs($module, $service);
         $valid_method = array_key_exists(strtolower($method), array_change_key_case($admin_tabs, CASE_LOWER));
 
         // Load/process the tab request
@@ -1984,7 +2034,7 @@ class AdminMain extends DomainsController
             $plugin->base_uri = $this->base_uri;
 
             // Get tabs
-            $admin_tabs = $plugin->getAdminServiceTabs($service);
+            $admin_tabs = $this->getAvailableAdminServiceTabs($plugin, $service);
             $valid_method = array_key_exists(strtolower($method), array_change_key_case($admin_tabs, CASE_LOWER));
 
             // Retrieve the plugin tab content

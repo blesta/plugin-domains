@@ -62,7 +62,7 @@ $lang['AdminDomains.browse.option_delete'] = 'Delete';
 $lang['AdminDomains.browse.option_parent'] = 'Parent';
 $lang['AdminDomains.browse.option_manage'] = 'Manage';
 $lang['AdminDomains.browse.confirm_delete'] = 'Are you sure you want to delete this domain service?';
-$lang['AdminDomains.browse.text_none'] = 'There are no registered domains.';
+$lang['AdminDomains.browse.text_none'] = 'There are no domains with this status.';
 $lang['AdminDomains.browse.text_on'] = 'On';
 $lang['AdminDomains.browse.text_off'] = 'Off';
 
@@ -376,6 +376,7 @@ $lang['AdminDomains.import.text_configuration'] = 'Configure Settings';
 $lang['AdminDomains.import.text_year'] = '%1$s Year'; // %1$s is the number of years
 $lang['AdminDomains.import.text_years'] = '%1$s Years'; // %1$s is the number of years
 $lang['AdminDomains.import.text_terms_notice'] = 'At least one term must be selected.';
+$lang['AdminDomains.import.text_select_all'] = 'Select All';
 
 
 $lang['AdminDomains.getDays.same_day'] = 'Same Day';
