@@ -769,6 +769,22 @@ $this->Widget->end();
         const actionValueInput = document.getElementById('action_value');
         const actionEmpty = document.getElementById('action-empty');
         const actionNoFields = document.getElementById('action-no-fields');
+        const actionSections = actionDomainForm ? actionDomainForm.querySelectorAll('.action-form') : [];
+
+        /**
+         * Enable/disable all fields within an action form section so a hidden
+         * section's fields (e.g. duplicate notify_cancel/cancellation_reason) do not submit
+         */
+        function setActionFormFieldsDisabled(section, disabled) {
+            section.querySelectorAll('input, select, textarea').forEach(function(field) {
+                field.disabled = disabled;
+            });
+        }
+
+        // Disable every action section's fields until an action is selected
+        actionSections.forEach(function(section) {
+            setActionFormFieldsDisabled(section, true);
+        });
 
         if (actionButtons.length > 0 && actionDomainForm) {
             actionButtons.forEach(button => {
@@ -798,10 +814,11 @@ $this->Widget->end();
         function serviceActionChange(action, isDirect) {
             if (!actionDomainForm) return;
 
-            // Hide all action sections and empty states
-            const sections = actionDomainForm.querySelectorAll('.action-form');
-            sections.forEach(section => {
+            // Hide all action sections and empty states, and disable their fields so a
+            // hidden section does not submit its values alongside the selected one
+            actionSections.forEach(section => {
                 section.style.display = 'none';
+                setActionFormFieldsDisabled(section, true);
             });
 
             if (actionEmpty) {
@@ -822,6 +839,7 @@ $this->Widget->end();
                     const selectedSection = actionDomainForm.querySelector('.action-form.' + action);
                     if (selectedSection) {
                         selectedSection.style.display = 'block';
+                        setActionFormFieldsDisabled(selectedSection, false);
                     }
                 }
             } else {

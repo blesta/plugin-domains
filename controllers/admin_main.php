@@ -789,6 +789,22 @@ class AdminMain extends DomainsController
 
             $section = ($this->post['section'] ?? (!empty($this->post['action']) ? 'domain_action' : 'module'));
 
+            // A canceled service can only be managed through its domain and service actions
+            if ($service->status == 'canceled') {
+                $section = 'domain_action';
+            }
+
+            // The package/term section is unavailable while the domain is pending or canceled
+            if ($section == 'package' && !in_array('options', $this->getEditTabs($service))) {
+                $this->flashMessage(
+                    'error',
+                    Language::_('AppController.!error.unauthorized_access', true),
+                    null,
+                    false
+                );
+                $this->redirect($this->base_uri . 'clients/view/' . $client->id);
+            }
+
             switch ($section) {
                 case 'domain_action':
                     $errors = $this->processDomainAction($client, $service);
@@ -954,6 +970,14 @@ class AdminMain extends DomainsController
             $this->post['service_ids'] = [$service->id];
 
             return $this->updateDomains($this->post);
+        }
+
+        // Set staff ID for logging (un)suspension
+        $this->post['staff_id'] = $this->Session->read('blesta_staff_id');
+
+        // Do not use the module unless explicitly requested
+        if (!isset($this->post['use_module'])) {
+            $this->post['use_module'] = 'false';
         }
 
         switch ($action) {
@@ -1154,7 +1178,7 @@ class AdminMain extends DomainsController
                 $this->PackageOptionConditionSets->getAll(
                     [
                         'package_id' => $pricing->package_id,
-                        'opition_ids' => $this->Form->collapseObjectArray(
+                        'option_ids' => $this->Form->collapseObjectArray(
                             $this->PackageOptions->getAllByPackageId(
                                 $pricing->package_id,
                                 $pricing->term,
