@@ -18,6 +18,8 @@ $lang['DomainsPlugin.getCronTasks.domain_term_change'] = 'Change Domain Term';
 $lang['DomainsPlugin.getCronTasks.domain_term_change_description'] = 'Change services with a term longer than a year to a yearly term';
 $lang['DomainsPlugin.getCronTasks.domain_renewal_reminders'] = 'Send Expiration Reminders';
 $lang['DomainsPlugin.getCronTasks.domain_renewal_reminders_description'] = 'Send email reminders for domains that are drawing close to their expiration date';
+$lang['DomainsPlugin.getCronTasks.domain_expiration_periods'] = 'Process Grace and Redemption Periods';
+$lang['DomainsPlugin.getCronTasks.domain_expiration_periods_description'] = 'Adds the grace and redemption period prices to the renewal invoices of expired domains, and cancels domains whose redemption period has ended';
 
 // Plugin Actions
 $lang['DomainsPlugin.nav_secondary_staff.domain_options'] = 'Domain Options';
