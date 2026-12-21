@@ -193,7 +193,7 @@
                                     }
                                     ?>
                                 <td class="text-end">
-                                    <a href="<?php echo $this->Html->safe($this->client_uri . 'services/manage/' . ($domains[$i]->id ?? null) . '/');?>" class="btn btn-sm btn-outline-secondary">
+                                    <a href="<?php echo $this->Html->safe($plugin_uri . 'manage/' . ($domains[$i]->id ?? null) . '/');?>" class="btn btn-sm btn-outline-secondary">
                                         <i class="bi bi-gear me-1"></i><?php $this->_('ClientMain.index.option_manage');?>
                                     </a>
                                 </td>

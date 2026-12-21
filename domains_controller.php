@@ -503,4 +503,43 @@ class DomainsController extends AppController
 
         return array_values($keys);
     }
+
+    /**
+     * Determines whether paid service changes must be queued rather than applied immediately
+     *
+     * @return bool True if service changes should be queued, false otherwise
+     */
+    protected function queueServiceChanges()
+    {
+        $this->uses(['Clients']);
+        $this->components(['SettingsCollection']);
+
+        $setting = $this->SettingsCollection->fetchClientSetting(
+            $this->client->id,
+            $this->Clients,
+            'process_paid_service_changes'
+        );
+
+        return (($setting['value'] ?? null) == 'true');
+    }
+
+    /**
+     * Determines whether the given registrar module implements the given method itself, rather
+     * than inheriting the RegistrarModule stub. The stubs set an "unsupported" error whenever they
+     * are called, so support must be determined without calling them
+     *
+     * @param Module $module An instance of the registrar module
+     * @param string $method The name of the method to check
+     * @return bool True if the module implements the method, false otherwise
+     */
+    protected function registrarSupports($module, $method)
+    {
+        if (!($module instanceof RegistrarModule) || !method_exists($module, $method)) {
+            return false;
+        }
+
+        $reflection = new ReflectionMethod($module, $method);
+
+        return ($reflection->getDeclaringClass()->getName() !== 'RegistrarModule');
+    }
 }
