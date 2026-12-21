@@ -29,7 +29,7 @@
                     <h5 class="card-title"><?php $this->_('ClientMain.index.boxtitle_registered_domains');?></h5>
                     <a href="<?php echo $this->Html->safe($this->base_uri . 'plugin/domains/client_main/index/');?>" class="view-all"><?php $this->_('ClientMain.index.link_viewall');?></a>
                 </div>
-                <div class="card-body p-0">
+                <div class="card-body">
                 <?php
                 if (($domains ?? false) && ($num_domains = count($domains)) > 0) {
                     for ($i = 0; $i < $num_domains; $i++) {
@@ -55,19 +55,17 @@
                             $meta .= ' - ' . $this->_('ClientMain.index.text_renews', true, $this->Date->cast($renews));
                         }
                     ?>
-                    <div class="widget-item expandable-item" data-detail-uri="<?php echo $this->Html->safe($this->base_uri . 'plugin/domains/client_main/serviceinfo/' . ($domains[$i]->id ?? null));?>">
-                        <div class="widget-item-info">
-                            <div class="widget-item-title"><?php echo (isset($domains[$i]->name) ? $this->Html->safe($domains[$i]->name) : null);?></div>
-                            <div class="widget-item-meta"><?php echo $this->Html->safe($meta);?></div>
+                    <div class="service-item">
+                        <div class="service-info">
+                            <div>
+                                <div class="service-name"><?php echo (isset($domains[$i]->name) ? $this->Html->safe($domains[$i]->name) : null);?></div>
+                                <div class="service-domain"><?php echo $this->Html->safe($meta);?></div>
+                            </div>
                         </div>
-                        <div class="widget-item-actions">
+                        <div class="service-actions">
                             <span class="status-badge <?php echo $this->Html->safe($badge_class);?>"><?php echo $this->Html->safe($badge_label);?></span>
                             <a href="<?php echo $this->Html->safe($this->client_uri . 'services/manage/' . ($domains[$i]->id ?? null) . '/');?>" class="btn btn-outline-secondary btn-sm"><?php $this->_('ClientMain.index.option_manage');?></a>
-                            <i class="bi bi-chevron-down expand-caret"></i>
                         </div>
-                    </div>
-                    <div class="expandable-detail widget-item-detail">
-                        <div class="expandable-detail-content"></div>
                     </div>
                     <?php
                     }
