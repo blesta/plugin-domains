@@ -249,6 +249,11 @@ class DomainsPlugin extends Plugin implements ExampleDataProviderInterface
             if (version_compare($current_version, '1.18.0', '<')) {
                 $this->upgrade1_18_0();
             }
+
+            // Upgrade to 2.2.0
+            if (version_compare($current_version, '2.2.0', '<')) {
+                $this->upgrade2_2_0();
+            }
         }
     }
 
@@ -851,6 +856,24 @@ class DomainsPlugin extends Plugin implements ExampleDataProviderInterface
                 }
             }
         }
+    }
+
+    /**
+     * Update the legacy white Domains card color across companies. Meridian uses it for the value and icon.
+     */
+    private function upgrade2_2_0()
+    {
+        $this->Record->query(
+            "UPDATE plugin_cards AS cards
+            INNER JOIN plugins ON plugins.id = cards.plugin_id
+            SET cards.background = '#138655'
+            WHERE plugins.dir = 'domains'
+                AND cards.level = 'client'
+                AND cards.callback = ?
+                AND cards.background_type = 'color'
+                AND LOWER(cards.background) IN ('#fff', '#ffffff')",
+            [serialize(['this', 'getDomainCount'])]
+        );
     }
 
     /**
