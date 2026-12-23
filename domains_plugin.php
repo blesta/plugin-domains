@@ -249,6 +249,42 @@ class DomainsPlugin extends Plugin implements ExampleDataProviderInterface
             if (version_compare($current_version, '1.18.0', '<')) {
                 $this->upgrade1_18_0();
             }
+
+            // Upgrade to 2.0.10
+            if (version_compare($current_version, '2.0.10', '<')) {
+                $this->grantPermissions(['domains.admin_main']);
+            }
+        }
+    }
+
+    /**
+     * Grants the given new permissions to every staff group of the companies the plugin is installed under,
+     * since those groups could access the controllers before the permissions existed. Groups that already
+     * have an access rule for a permission are left as is
+     *
+     * @param array $aliases The ACO aliases of the permissions to grant
+     */
+    private function grantPermissions(array $aliases)
+    {
+        Loader::loadComponents($this, ['Acl']);
+
+        $staff_groups = $this->Record->select(['staff_groups.id'])
+            ->from('staff_groups')
+            ->innerJoin('plugins', 'plugins.company_id', '=', 'staff_groups.company_id', false)
+            ->where('plugins.dir', '=', 'domains')
+            ->group('staff_groups.id')
+            ->fetchAll();
+
+        foreach ($staff_groups as $staff_group) {
+            $aro = 'staff_group_' . $staff_group->id;
+
+            foreach ($this->getPermissions() as $permission) {
+                $alias = $permission['alias'];
+
+                if (in_array($alias, $aliases) && !$this->Acl->getAccessList($aro, $alias)) {
+                    $this->Acl->allow($aro, $alias, $permission['action']);
+                }
+            }
         }
     }
 
@@ -1993,6 +2029,13 @@ class DomainsPlugin extends Plugin implements ExampleDataProviderInterface
                 'name' => Language::_('DomainsPlugin.permission.admin_domains.configuration', true),
                 'alias' => 'domains.admin_domains',
                 'action' => 'configuration',
+            ],
+            // Client domains
+            [
+                'group_alias' => 'domains.admin_domains',
+                'name' => Language::_('DomainsPlugin.permission.admin_main', true),
+                'alias' => 'domains.admin_main',
+                'action' => '*',
             ]
         ];
     }

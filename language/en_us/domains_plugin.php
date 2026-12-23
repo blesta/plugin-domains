@@ -36,6 +36,7 @@ $lang['DomainsPlugin.permission.admin_domains.tlds'] = 'TLD Pricing';
 $lang['DomainsPlugin.permission.admin_domains.registrars'] = 'Registrars';
 $lang['DomainsPlugin.permission.admin_domains.whois'] = 'Whois';
 $lang['DomainsPlugin.permission.admin_domains.configuration'] = 'Configuration';
+$lang['DomainsPlugin.permission.admin_main'] = 'Client Domains';
 
 // TLD Package Group Details
 $lang['DomainsPlugin.tld_package_group.name'] = 'TLDs Pricing Packages';
