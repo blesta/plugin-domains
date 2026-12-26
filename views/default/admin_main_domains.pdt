@@ -7,6 +7,7 @@ $links = [
     ['name' => $this->_('AdminMain.index.category_active', true) . ' <span class="badge bg-secondary ms-2">' . (isset($status_count['active']) ? $this->Html->safe($status_count['active']) : null) . '</span>', 'current' => (($status ?? null) == 'active' ? true : false), 'attributes' => ['href' => $this->base_uri . 'plugin/domains/admin_main/domains/' . (isset($client->id) ? $this->Html->safe($client->id) : null) . '/active/', 'class' => 'ajax']],
     ['name' => $this->_('AdminMain.index.category_pending', true) . ' <span class="badge bg-secondary ms-2">' . (isset($status_count['pending']) ? $this->Html->safe($status_count['pending']) : null) . '</span>', 'current' => (($status ?? null) == 'pending' ? true : false), 'attributes' => ['href' => $this->base_uri . 'plugin/domains/admin_main/domains/' . (isset($client->id) ? $this->Html->safe($client->id) : null) . '/pending/', 'class' => 'ajax']],
     ['name' => $this->_('AdminMain.index.category_suspended', true) . ' <span class="badge bg-secondary ms-2">' . (isset($status_count['suspended']) ? $this->Html->safe($status_count['suspended']) : null) . '</span>', 'current' => (($status ?? null) == 'suspended' ? true : false), 'attributes' => ['href' => $this->base_uri . 'plugin/domains/admin_main/domains/' . (isset($client->id) ? $this->Html->safe($client->id) : null) . '/suspended/', 'class' => 'ajax']],
+    ['name' => $this->_('AdminMain.index.category_redemption', true) . ' <span class="badge bg-secondary ms-2">' . (isset($status_count['redemption']) ? $this->Html->safe($status_count['redemption']) : null) . '</span>', 'current' => (($status ?? null) == 'redemption' ? true : false), 'attributes' => ['href' => $this->base_uri . 'plugin/domains/admin_main/domains/' . (isset($client->id) ? $this->Html->safe($client->id) : null) . '/redemption/', 'class' => 'ajax']],
     ['name' => $this->_('AdminMain.index.category_canceled', true) . ' <span class="badge bg-secondary ms-2">' . (isset($status_count['canceled']) ? $this->Html->safe($status_count['canceled']) : null) . '</span>', 'current' => (($status ?? null) == 'canceled' ? true : false), 'attributes' => ['href' => $this->base_uri . 'plugin/domains/admin_main/domains/' . (isset($client->id) ? $this->Html->safe($client->id) : null) . '/canceled/', 'class' => 'ajax text-danger']],
 ];
 $link_buttons = [
@@ -48,7 +49,7 @@ if (($domains ?? false) && ($num_domains = count($domains)) > 0) {
             ?>
             <th style="width: 30px;"></th>
             <?php
-            if (in_array(($status ?? null), ['active', 'suspended'])) {
+            if (in_array(($status ?? null), ['active', 'suspended', 'redemption'])) {
                 ?>
             <th style="width: 30px;"></th>
                 <?php
@@ -121,7 +122,7 @@ if (($domains ?? false) && ($num_domains = count($domains)) > 0) {
                 ?>
             </td>
             <?php
-            if (in_array(($status ?? null), ['active', 'suspended'])) {
+            if (in_array(($status ?? null), ['active', 'suspended', 'redemption'])) {
                 $icon = empty($domains[$i]->date_canceled) ? 'bi-check-circle' : 'bi-calendar-x text-warning';
                 ?>
             <td class="text-center"><i class="bi <?php (print (isset($icon) ? $this->Html->safe($icon) : null));?>"></i></td>

@@ -258,6 +258,26 @@ $this->Widget->create(
                 ?>
             </div>
 
+            <div id="expirationPeriodsFields" class="bulk-action-fields d-none d-flex gap-2 align-items-center" data-formats="<?php echo $this->Html->safe(json_encode($currency_formats ?? [])); ?>">
+                <?php
+                $this->Form->fieldSelect('tlds_bulk[currency]', $currencies ?? [], $default_currency ?? null, ['id' => 'expiration_currency', 'class' => 'form-select form-select-sm', 'style' => 'width: 100px;', 'aria-label' => $this->_('AdminDomains.tlds.field_currency', true)]);
+                foreach (['grace_period', 'redemption_period'] as $period) {
+                    ?>
+                <span class="text-nowrap"><?php $this->_('AdminDomains.tlds.text_' . $period); ?>:</span>
+                    <?php
+                    $this->Form->fieldText('tlds_bulk[' . $period . '_days]', '', ['class' => 'form-control form-control-sm', 'type' => 'number', 'min' => '0', 'step' => '1', 'placeholder' => $this->_('AdminDomains.tlds.field_days', true), 'aria-label' => $this->_('AdminDomains.tlds.field_' . $period . '_days', true), 'style' => 'width: 90px;']);
+                    ?>
+                <div class="input-group input-group-sm flex-nowrap" style="width: 130px;">
+                    <span class="input-group-text expiration-currency-prefix"><?php echo $this->Html->safe($currency_formats[$default_currency ?? '']['prefix'] ?? ''); ?></span>
+                    <?php
+                    $this->Form->fieldText('tlds_bulk[' . $period . '_price]', '0', ['class' => 'form-control expiration-currency-price', 'type' => 'number', 'min' => '0', 'step' => '0.01', 'placeholder' => $this->_('AdminDomains.tlds.field_price', true), 'aria-label' => $this->_('AdminDomains.tlds.field_' . $period . '_price', true)]);
+                    ?>
+                </div>
+                    <?php
+                }
+                ?>
+            </div>
+
             <div id="registrarPriceSyncFields" class="bulk-action-fields d-none d-flex gap-2 align-items-center">
                 <?php
                 $currency_options = ['' => $this->_('AppController.select.please', true)] + ($currencies ?? []);
@@ -468,7 +488,8 @@ $this->Widget->create(
             'email_forwarding': ['emailForwardingFields', 'emailForwardingFieldsSelect'],
             'id_protection': ['idProtectionFields', 'idProtectionFieldsSelect'],
             'epp_code': ['eppCodeFields', 'eppCodeFieldsSelect'],
-            'update_nameservers': ['nameServersFields']
+            'update_nameservers': ['nameServersFields'],
+            'update_expiration_periods': ['expirationPeriodsFields']
         };
 
         bulkSelect.addEventListener('change', function() {
@@ -490,6 +511,24 @@ $this->Widget->create(
         // Trigger initial state
         if (bulkSelect.value) {
             bulkSelect.dispatchEvent(new Event('change'));
+        }
+
+        // Show the selected currency's symbol and format zero prices with its precision
+        var expirationCurrency = replaceElement(document.getElementById('expiration_currency'));
+        if (expirationCurrency) {
+            var formats = JSON.parse(document.getElementById('expirationPeriodsFields').dataset.formats || '{}');
+            expirationCurrency.addEventListener('change', function() {
+                var format = formats[this.value] || {prefix: this.value, precision: 2};
+                document.querySelectorAll('.expiration-currency-prefix').forEach(function(el) {
+                    el.textContent = format.prefix;
+                });
+                document.querySelectorAll('.expiration-currency-price').forEach(function(el) {
+                    if (Number(el.value) === 0) {
+                        el.value = (0).toFixed(format.precision);
+                    }
+                });
+            });
+            expirationCurrency.dispatchEvent(new Event('change'));
         }
     }
 

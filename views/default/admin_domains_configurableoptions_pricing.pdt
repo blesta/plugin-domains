@@ -72,12 +72,12 @@ $this->Form->create($this->Html->safe($this->base_uri . 'plugin/domains/admin_do
                                 <td><?php echo $value_pricing->term; ?> <?php echo $value_pricing->period; ?></td>
                                 <td>
                                     <?php
-                                    $this->Form->fieldText('pricing[' . $value->id . '][' . $value_pricing->term . '][' . $currency->code . '][price]', $this->CurrencyFormat->format(($value_pricing->price ?? 0), $value_pricing->currency, ['prefix' => false,'suffix' => false,'with_separator' => false,'code' => false,'decimals' => $currency->precision]), ['class' => 'form-control pricing-price', 'type' => 'number', 'step' => '0.01', 'min' => '0']);
+                                    $this->Form->fieldText('pricing[' . $value->id . '][' . $value_pricing->term . '][' . $currency->code . '][price]', $this->CurrencyFormat->cast(($value_pricing->price ?? 0), $value_pricing->currency, $currency->precision), ['class' => 'form-control pricing-price', 'type' => 'number', 'step' => '0.01', 'min' => '0']);
                                     ?>
                                 </td>
                                 <td>
                                     <?php
-                                    $this->Form->fieldText('pricing[' . $value->id . '][' . $value_pricing->term . '][' . $currency->code . '][price_renews]', $this->CurrencyFormat->format(($value_pricing->price_renews ?? 0), $value_pricing->currency, ['prefix' => false,'suffix' => false,'with_separator' => false,'code' => false,'decimals' => $currency->precision]), ['class' => 'form-control pricing-renew', 'type' => 'number', 'step' => '0.01', 'min' => '0']);
+                                    $this->Form->fieldText('pricing[' . $value->id . '][' . $value_pricing->term . '][' . $currency->code . '][price_renews]', $this->CurrencyFormat->cast(($value_pricing->price_renews ?? 0), $value_pricing->currency, $currency->precision), ['class' => 'form-control pricing-renew', 'type' => 'number', 'step' => '0.01', 'min' => '0']);
                                     ?>
                                 </td>
                             </tr>
